@@ -87,3 +87,42 @@ From our trace:
    - `tasklet / event tracing`
 2. Trace the exact call path in `net/wireless/` (`cfg80211` / `mac80211_hwsim`) where lock inversion or unreleased lock occurs during namespace exit.
 3. Formulate the patch, compile inside the kernel tree, and re-test with `./repro`.
+
+
+### Notice that:
+
+  1. Lockdep lists PID 5997 as one of the active owners holding genl_mutex and cb_lock.
+  2. Unlike the other tasks (5999, 5996, 6006, 6008), PID 5997 does NOT have a hung task trace in state:D. Why? Because PID 5997 was never
+  sleeping/blocked—it was actively executing code in user/kernel CPU context for the entire 143+ seconds without yielding!
+  ──────
+  ### Clue 3: The NMI Backtrace (Catching the CPU in the Act)
+
+  When khungtaskd detects that the system has hung for >143 seconds, it sends a hardware Non-Maskable Interrupt (NMI) to every other CPU core to freeze
+  them and snapshot their current instruction pointer (RIP):
+
+    Sending NMI from CPU 0 to CPUs 1:
+    NMI backtrace for cpu 1
+    CPU: 1 UID: 0 PID: 5997 Comm: syz-executor345
+    RIP: 0010:__nla_validate_parse+0x10/0x3090 lib/nlattr.c:609
+    Call Trace:
+     <TASK>
+     __nla_parse+0x40/0x60 lib/nlattr.c:732
+     tipc_nl_publ_dump+0x290/0xde0 net/tipc/socket.c:3791
+     __tipc_nl_compat_dumpit+0x4bf/0xbf0 net/tipc/netlink_compat.c:224
+     tipc_nl_compat_dumpit+0x4fc/0x740 net/tipc/netlink_compat.c:318
+     tipc_nl_compat_recv+0xdaa/0x14c0 net/tipc/netlink_compat.c:1321
+     genl_rcv_msg+0xb14/0xec0 net/netlink/genetlink.c:1210
+
+  1. CPU 1 was caught mid-flight running PID 5997 at line 224 of netlink_compat.c.
+  2. It entered genl_rcv_msg(), acquired genl_mutex, entered __tipc_nl_compat_dumpit(), and never exited.
+  3. Because it was consuming 100% CPU in an infinite loop inside __tipc_nl_compat_dumpit(), it never gave up the lock, causing all subsequent Netlink
+  requests (PIDs 5999, 5996, 6006, 6008) to back up in state:D forever.
+  ──────
+  ### Summary Checklist for Deadlock Triage
+
+   Question                        │ Where to look in the log
+  ─────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+   Who is waiting?                 │ Look for tasks with state:D stuck in __mutex_lock / schedule().
+   What lock are they waiting for? │ Look at the lock passed to mutex_lock (e.g. genl_mutex or rtnl_mutex).
+   Who is holding the lock?        │ Check Showing all locks held in the system:.
+   What is the holder doing?       │ Look at the NMI backtrace for the other CPU core to see what function the holder is running at the moment the
