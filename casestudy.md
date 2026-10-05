@@ -1,0 +1,89 @@
+# Case Study: How Syzbot Deadlock Bugs are Investigated and Fixed
+
+## 1. Case Study Overview
+
+- **Syzbot Bug:** [INFO: task hung in genl_rcv_msg](https://syzkaller.appspot.com/bug?extid=85d0bec020d805014a3a)
+- **Fix Commit:** [`22f8aa35964e8f2ab026578f45befc9605fd1b28`](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=22f8aa35964e8f2ab026578f45befc9605fd1b28)
+- **Subsystem:** TIPC (`net/tipc/netlink_compat.c`)
+- **Author:** Helen Koike <koike@igalia.com>
+
+---
+
+## 2. Step-by-Step Breakdown: How the Developer Solved It
+
+### Step A: Identify the "Holding" Task vs the "Waiting" Tasks
+In syzbot hung task reports, multiple tasks will show as blocked in `state:D`. 
+* **The Victims (Waiters):** `syz-executor345:5999`, `5996`, `6006`, `6008` all blocked waiting for `genl_mutex` / `cb_lock`.
+* **The Culprit (Holder):** Looking at the NMI backtrace of CPU 1:
+  ```text
+  CPU: 1 Comm: syz-executor345 (PID 5997)
+  Call Trace:
+    __tipc_nl_compat_dumpit+0x4bf/0xbf0 net/tipc/netlink_compat.c:224
+    tipc_nl_compat_dumpit+0x4fc/0x740 net/tipc/netlink_compat.c:318
+    tipc_nl_compat_recv+0xdaa/0x14c0 net/tipc/netlink_compat.c:1321
+    genl_rcv_msg+0xb14/0xec0
+  ```
+  PID 5997 was actively executing inside `__tipc_nl_compat_dumpit()` while holding the `genl_mutex` and never releasing it.
+
+---
+
+### Step B: Inspect the Code for Infinite Loops or Missing Unlocks
+Looking at the offending function `__tipc_nl_compat_dumpit`:
+```c
+// BEFORE THE FIX:
+static int __tipc_nl_compat_dumpit(struct tipc_nl_compat_cmd_dump *cmd, ...)
+{
+    ...
+    while (len) {
+        ...
+        len = (*cmd->dumpit)(buf, &cb);
+        nlmsg_for_each_msg(nlmsg, nlmsg_hdr(buf), len, rem) {
+            ...
+        }
+    }
+}
+```
+* **The Root Cause:** When `cmd->dumpit` encountered an error, it returned a **negative error code** (e.g. `-EINVAL` / `-EMSGSIZE`).
+* In C, `while (len)` checks if `len != 0`. Because negative numbers are non-zero (`-EINVAL != 0`), the loop condition evaluated to **true forever**!
+* The thread looped infinitely inside kernel space holding `genl_mutex`, starving all other netlink tasks until `khungtaskd` panicked.
+
+---
+
+### Step C: The Fix
+The developer added an explicit error check to break out and propagate negative return values:
+
+```diff
+--- a/net/tipc/netlink_compat.c
++++ b/net/tipc/netlink_compat.c
+@@ -221,6 +221,10 @@ static int __tipc_nl_compat_dumpit(struct tipc_nl_compat_cmd_dump *cmd,
+ 		int rem;
+ 
+ 		len = (*cmd->dumpit)(buf, &cb);
++		if (len < 0) {
++			err = len;
++			goto err_out;
++		}
+ 
+ 		nlmsg_for_each_msg(nlmsg, nlmsg_hdr(buf), len, rem) {
+ 			err = nlmsg_parse_deprecated(nlmsg, GENL_HDRLEN,
+```
+
+---
+
+## 3. Applying this Methodology to Our Bug (`bd2d5eb2727b2ec84c0650bebbbec0f4c91664fc`)
+
+### Step 1: Examine the Lock Chain from our Repro
+From our trace:
+* `repro:5611` holds `cb_lock` and `rtnl_mutex` via `nl80211_pre_doit()`.
+* `kworker:9` holds `rtnl_mutex` and `&rdev->wiphy.mtx` in `reg_check_chans_work`.
+* `kworker:5625` (netns cleanup) is waiting on `rtnl_mutex` in `wiphy_unregister()`.
+* `kworker:36` and `kworker:44` (`cfg80211_wiphy_work`) are holding `&rdev->wiphy.mtx` and waiting in `tasklet_sync_callback.cb_lock` / softirq.
+
+### Next Steps to Solve Our Bug:
+1. Identify the ABBA deadlock / circular dependency between:
+   - `rtnl_mutex`
+   - `rdev->wiphy.mtx`
+   - `netns / wiphy_unregister`
+   - `tasklet / event tracing`
+2. Trace the exact call path in `net/wireless/` (`cfg80211` / `mac80211_hwsim`) where lock inversion or unreleased lock occurs during namespace exit.
+3. Formulate the patch, compile inside the kernel tree, and re-test with `./repro`.
