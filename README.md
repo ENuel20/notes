@@ -26,8 +26,8 @@ Personal study guides, bug-hunting journals, and AI-assisted technical notes fro
 - [Syzbot Automated Patch Testing (`#syz test`) Guide](./setup-and-tooling/syzbot-automated-patch-testing-guide.md)
 - [QEMU + GDB Kernel Debugging Walkthrough](./setup-and-tooling/qemu-gdb-kernel-debugging-walkthrough.md)
 - [WSL2 KASAN + objtool OOM Root Cause and Cleanup](./setup-and-tooling/wsl2-kasan-objtool-oom-root-cause-and-cleanup.md)
-- [Linux-Stable Git Remotes and Branches Walkthrough (PDF)](./setup-and-tooling/linux-stable-git-remotes-and-branches-walkthrough.pdf)
-- [Linux Kernel VS Code IDE Setup Guide (PDF)](./setup-and-tooling/linux-kernel-vscode-ide-setup-guide.pdf)
+- [Linux-Stable Git Remotes and Branches Walkthrough](./setup-and-tooling/linux-stable-git-remotes-and-branches-walkthrough.md)
+- [Linux Kernel VS Code IDE Setup Guide](./setup-and-tooling/linux-kernel-vscode-ide-setup-guide.md)
 
 ### `kernel-doc/`
 - [How the Python `kernel-doc` Parser Works](./kernel-doc/kernel-doc-python-parser-architecture-guide.md)
@@ -36,7 +36,7 @@ Personal study guides, bug-hunting journals, and AI-assisted technical notes fro
 - [`DOMAIN_NS()` Macro Fix in `kernel-doc`](./kernel-doc/kernel-doc-domain-ns-macro-fix.md)
 - [`TRACE_EVENT_FN()` Macro Fix in `kernel-doc`](./kernel-doc/kernel-doc-trace-event-fn-macro-fix.md)
 - [`struct_group_tagged()` v3 Rebase Journal](./kernel-doc/struct-group-tagged-v3-rebase-journal.md)
-- [`struct_group_tagged()` Patch Notes (PDF)](./kernel-doc/kernel-doc-struct-group-tagged-patch-notes.pdf)
+- [`struct_group_tagged()` Patch Notes](./kernel-doc/kernel-doc-struct-group-tagged-patch-notes.md)
 - [Typedef Function-Pointer Warning Check](./kernel-doc/kernel-doc-typedef-function-pointer-warning-check.md)
 - [`9p` `enum p9_session_flags` Kernel-Doc Fix Check](./kernel-doc/9p-v9fs-session-flags-enum-kernel-doc-fix-check.md)
 - [`amdgpu` CGS Register Typedef Removal Analysis](./kernel-doc/amdgpu-cgs-register-typedef-removal-analysis.md)
