@@ -714,14 +714,14 @@ Signed-off-by: Antigravity Engineering <antigravity@google.com>
 
 ## 9. Index of Linked Artifacts and References
 
-All prior technical analysis documents, proofs, and logs generated during this investigation are preserved in `doc-bug/`:
+All prior technical analysis documents, proofs, and logs generated during this investigation are preserved alongside this guide:
 
-- [**`doc-bug/concurrency_and_ordering_audit.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/concurrency_and_ordering_audit.md): Complete concurrency audit of `requested_regd` lifetime, spinlock vs `READ_ONCE`, `mod_delayed_work()` mechanics, and `reg_call_notifier()` driver contracts.
-- [**`doc-bug/async_wiphy_work_fix_process_and_findings.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/async_wiphy_work_fix_process_and_findings.md): End-to-end execution log detailing compilation, build #10 & #11, QEMU console outputs, and verification milestones.
-- [**`doc-bug/async_wiphy_work_fix_design_and_verification.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/async_wiphy_work_fix_design_and_verification.md): Architectural design document contrasting synchronous `guard(wiphy)` with asynchronous workqueue dispatch.
-- [**`doc-bug/upstream_fix_process_and_tradeoffs.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/upstream_fix_process_and_tradeoffs.md): Upstream tradeoffs analysis and comparison with alternative approaches.
-- [**`doc-bug/crash_reports_annotation_and_comparison.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/crash_reports_annotation_and_comparison.md): Side-by-side annotation of the upstream vs `net` branch Syzbot crash reports.
-- [**`doc-bug/reproduction_calltrace.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/reproduction_calltrace.md): Original raw call traces and lockdep dependency graphs from the initial reproduction.
-- [**`doc-bug/asd_ste100_investigation_report.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/asd_ste100_investigation_report.md): Formal ASD-STE 100 Simplified Technical English investigation report.
-- [**`doc-bug/lock_conflict_and_solutions.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/lock_conflict_and_solutions.md): Early lock conflict analysis and evaluation of locking solutions.
-- [**`doc-bug/locking_rule_proof.md`**](file:///home/user_nuel21/kernel-work/linux-stable/doc-bug/locking_rule_proof.md): Formal mathematical proof of lock ordering invariants.
+- [**`async-wiphy-work-concurrency-and-ordering-audit.md`**](./async-wiphy-work-concurrency-and-ordering-audit.md): Complete concurrency audit of `requested_regd` lifetime, spinlock vs `READ_ONCE`, `mod_delayed_work()` mechanics, and `reg_call_notifier()` driver contracts.
+- [**`async-wiphy-work-fix-process-and-findings.md`**](./async-wiphy-work-fix-process-and-findings.md): End-to-end execution log detailing compilation, build #10 & #11, QEMU console outputs, and verification milestones.
+- [**`async-wiphy-work-fix-design-and-qemu-verification.md`**](./async-wiphy-work-fix-design-and-qemu-verification.md): Architectural design document contrasting synchronous `guard(wiphy)` with asynchronous workqueue dispatch.
+- [**`upstream-cfg80211-deadlock-fix-process-and-tradeoffs.md`**](./upstream-cfg80211-deadlock-fix-process-and-tradeoffs.md): Upstream tradeoffs analysis and comparison with alternative approaches.
+- [**`syzbot-crash-reports-forensic-annotation-and-comparison.md`**](./syzbot-crash-reports-forensic-annotation-and-comparison.md): Side-by-side annotation of the upstream vs `net` branch Syzbot crash reports.
+- [**`genl-rcv-msg-hang-reproduction-calltraces.md`**](./genl-rcv-msg-hang-reproduction-calltraces.md): Original raw call traces and lockdep dependency graphs from the initial reproduction.
+- [**`cfg80211-deadlock-ste100-investigation-report.md`**](./cfg80211-deadlock-ste100-investigation-report.md): Formal ASD-STE 100 Simplified Technical English investigation report.
+- [**`cfg80211-rtnl-wiphy-lock-conflict-and-solutions.md`**](./cfg80211-rtnl-wiphy-lock-conflict-and-solutions.md): Early lock conflict analysis and evaluation of locking solutions.
+- [**`cfg80211-rtnl-wiphy-locking-rule-proof.md`**](./cfg80211-rtnl-wiphy-locking-rule-proof.md): Formal mathematical proof of lock ordering invariants.

@@ -13,17 +13,24 @@
 
 ### Step A: Identify the "Holding" Task vs the "Waiting" Tasks
 In syzbot hung task reports, multiple tasks will show as blocked in `state:D`. 
-* **The Victims (Waiters):** `syz-executor345:5999`, `5996`, `6006`, `6008` all blocked waiting for `genl_mutex` / `cb_lock`.
-* **The Culprit (Holder):** Looking at the NMI backtrace of CPU 1:
-  ```text
-  CPU: 1 Comm: syz-executor345 (PID 5997)
-  Call Trace:
-    __tipc_nl_compat_dumpit+0x4bf/0xbf0 net/tipc/netlink_compat.c:224
-    tipc_nl_compat_dumpit+0x4fc/0x740 net/tipc/netlink_compat.c:318
-    tipc_nl_compat_recv+0xdaa/0x14c0 net/tipc/netlink_compat.c:1321
-    genl_rcv_msg+0xb14/0xec0
-  ```
-  PID 5997 was actively executing inside `__tipc_nl_compat_dumpit()` while holding the `genl_mutex` and never releasing it.
+
+#### How to Pinpoint the Culprit (The Forensic Method):
+1. **Check the Process States (`state:D` vs Active Execution):**
+   - Victims (`syz-executor345:5999`, `5996`, `6006`, `6008`) are all sleeping in `state:D` inside `__schedule` -> `__mutex_lock`. They are waiting in line for `genl_mutex` / `cb_lock`.
+2. **Check the Lockdep Dump ("Showing all locks held in the system"):**
+   - Notice that **PID 5997** holds `cb_lock` and `genl_mutex`.
+   - PID 5997 does **not** have a `state:D` hung task stack because it was not sleeping—it was actively executing on the CPU for the entire duration!
+3. **Check the NMI Backtrace:**
+   - The watchdog sent an NMI interrupt to CPU 1 and captured PID 5997 right in the middle of executing:
+   ```text
+   CPU: 1 Comm: syz-executor345 (PID 5997)
+   Call Trace:
+     __tipc_nl_compat_dumpit+0x4bf/0xbf0 net/tipc/netlink_compat.c:224
+     tipc_nl_compat_dumpit+0x4fc/0x740 net/tipc/netlink_compat.c:318
+     tipc_nl_compat_recv+0xdaa/0x14c0 net/tipc/netlink_compat.c:1321
+     genl_rcv_msg+0xb14/0xec0
+   ```
+   PID 5997 acquired `genl_mutex` in `genl_rcv_msg()`, entered `__tipc_nl_compat_dumpit()`, and spun in an infinite loop without releasing the lock.
 
 ---
 
@@ -88,6 +95,7 @@ From our trace:
 2. Trace the exact call path in `net/wireless/` (`cfg80211` / `mac80211_hwsim`) where lock inversion or unreleased lock occurs during namespace exit.
 3. Formulate the patch, compile inside the kernel tree, and re-test with `./repro`.
 
+---
 
 ### Notice that:
 

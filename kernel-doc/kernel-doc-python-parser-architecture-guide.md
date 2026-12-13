@@ -228,7 +228,7 @@ The outer macro has three arguments:
 2. `inner(b, c)`
 3. `d`
 
-Before the staged tokenizer fix, `CTokenArgs.groups()` noticed nested
+Before patch 1, `CTokenArgs.groups()` noticed nested
 delimiters but still treated every comma as a separator. A substitution such
 as:
 
@@ -247,7 +247,7 @@ capture no longer referred to `d`. That makes token-aware transformations
 unreliable for tracepoint and syscall macros: their macro arguments commonly
 contain nested calls and parameter lists.
 
-The staged change in this checkout makes a comma or semicolon a separator
+Patch 1 changes `CTokenArgs.groups()` so a comma or semicolon is a separator
 only when `inner_level == 0`. It leaves nested delimiters and their commas in
 the current argument. The same substitution then produces:
 
@@ -255,15 +255,15 @@ the current argument. The same substitution then produces:
 a| inner(b, c)| d
 ```
 
-The change is staged in `tools/lib/python/kdoc/c_lex.py`, with the regression
-case in `tools/unittests/test_cmatch.py`. It has not been committed or sent
-anywhere. The targeted command already run was:
+The change is in `tools/lib/python/kdoc/c_lex.py`, with the regression case in
+`tools/unittests/test_cmatch.py`. It is the first of the two local commits.
+Nothing has been sent to the mailing list. The targeted command used was:
 
 ```sh
 python3 tools/unittests/test_cmatch.py
 ```
 
-It passed all 36 tests in that file.
+It passed all tests in that file.
 
 ## The tracepoint declaration being fixed
 
@@ -314,12 +314,9 @@ For `DEFINE_EVENT(template, event, proto, args)`, the event name and prototype
 are arguments 2 and 3, because the template name comes first. That is why
 `DEFINE_EVENT` needs a different replacement from `TRACE_EVENT*` forms.
 
-This is a conceptual sketch, not a finished rule list. The revision still
-needs to decide how to cover all relevant variants, how to report an
-unrecognized tracepoint form, and how to update the expected short
-documentation identifier to the `trace_` name. The conversion should preserve
-existing `TRACE_EVENT`, `DEFINE_EVENT`, and syscall behavior while adding the
-reported `TRACE_EVENT_FN` family support.
+The second patch implements this shape with explicit CMatch rules. It also
+uses a CMatch-based matcher to recognize tracepoint declarations before
+updating the expected identifier to the generated `trace_` name.
 
 ## How `SYSCALL_DEFINE*` fits in
 
@@ -342,17 +339,21 @@ the syscall name and each type/name pair. `SYSCALL_DEFINE0` needs special
 handling because it has no type/name pairs and must become a `void` parameter
 list. The generic kernel macros currently define arities zero through six.
 
-For illustration, an arity-three rule would have the shape:
+The arity-three rule is expressed as:
 
 ```python
 (CMatch("SYSCALL_DEFINE3"),
- r"long sys_\1(\2 \3, \4 \5, \6 \7)")
+ r"long sys_\1(\2- \3-, \4- \5-, \6- \7-)")
 ```
 
-This depends on `CTokenArgs` correctly preserving commas inside nested types,
-such as function-pointer declarations. Separate explicit rules by arity are
-one straightforward approach; the final design should fit the existing
-transform conventions and tests.
+The `-` suffix on selected backreferences is a new `CTokenArgs` feature in
+patch 2. It removes only whitespace at the start and end of the chosen macro
+argument. That matters because C macro calls are commonly formatted with a
+space after each comma: without trimming, substituting an event name after
+`trace_` would produce `trace_ event`, and syscall type/name pairs would gain
+unwanted extra spaces. Interior tokens and nested expressions remain intact.
+Separate explicit rules cover `SYSCALL_DEFINE0` through `SYSCALL_DEFINE6`;
+zero has a special `void` prototype because it has no type/name pairs.
 
 ## Why `xforms_lists.py` is the right layer for these conversions
 
@@ -380,11 +381,12 @@ means rule order matters. A macro should be rewritten while its macro
 arguments are still available; a later rule might otherwise strip a keyword
 or transform part of the invocation first.
 
-The intended direction from Mauro's review is to express the syscall and
-tracepoint rewrites as `CMatch` rules rather than adding hand-written
-`syscall_munge()` and `tracepoint_munge()` routines that inspect raw text.
-The regex-based generic prototype parser remains downstream and is a separate
-piece of the cleanup.
+Mauro's review asked for syscall and tracepoint rewrites to be expressed as
+`CMatch` rules instead of hand-written `syscall_munge()` and
+`tracepoint_munge()` routines that inspect raw text. Patch 2 removes both
+methods from `kdoc_parser.py`. Existing generic prototype parsing still uses
+regex after normalization; this patch specifically removes the special-case
+regex and procedural parsing for these macro families.
 
 ## What to understand before changing the patch
 
@@ -409,9 +411,9 @@ code and tests:
 6. **Are existing forms protected?** Tests should cover ordinary functions,
    `TRACE_EVENT`, `DEFINE_EVENT`, `SYSCALL_DEFINE0`, and a nonzero syscall
    arity in addition to `TRACE_EVENT_FN`.
-7. **Are the logical changes separated?** If the nested-comma behavior is
-   corrected, it belongs in its own preparatory patch. The tracepoint/syscall
-   conversion can then depend on it.
+7. **Are the logical changes separated?** Yes: patch 1 fixes nested argument
+   splitting; patch 2 builds the pure-CMatch tracepoint and syscall conversion
+   on that behavior.
 
 The two useful focused test commands are:
 
@@ -426,13 +428,124 @@ The full unit-test driver is `python3 tools/unittests/run.py`.
 
 ## Current state of this work
 
-The active branch is `docs-next-trace-event-fn-revision`, based on
-`docs/docs-next`. The existing submitted tracepoint change is on
-`docs-next-trace-event-fn`; this branch is where a reviewed revision can be
-prepared. The only staged changes at the time this guide was written are the
-nested-comma condition and its regression test. No patch has been committed
-from those staged changes, and nothing has been sent to the mailing list.
+The active branch is `docs-next-trace-event-fn-revision`, based directly on
+`docs/docs-next`. It contains two local commits, with no changes from the
+separately submitted series:
 
-The immediate next step is for you to review this explanation and the staged
-tokenizer diff. After that, you can decide whether to continue with the
-separate tokenizer patch and the `CMatch`-based tracepoint revision.
+1. `docs: kdoc: handle nested commas in CMatch arguments` changes
+   `CTokenArgs.groups()` in `c_lex.py` and adds `test_sub_nested_commas()` in
+   `test_cmatch.py`.
+2. `docs: kdoc: handle TRACE_EVENT_FN() with CMatch` adds the argument-trimming
+   backreference support in `c_lex.py`, adds CMatch transformations and
+   tracepoint recognition in `xforms_lists.py`, removes procedural syscall
+   and tracepoint munging from `kdoc_parser.py`, and adds parser tests for
+   `TRACE_EVENT_FN()` and `SYSCALL_DEFINE0/3()`.
+
+Both commits are local for your review. No patch was sent to the mailing list.
+
+## Detailed review of the two patches
+
+### Patch 1: nested commas in CMatch arguments
+
+**Before:** `CTokenArgs.groups()` already tracked nesting with
+`inner_level`, but its delimiter condition checked for a comma or semicolon
+without checking that the token was at the outer invocation's level. So the
+comma in `inner(b, c)` could be counted as another argument separator in
+`WRAP(a, inner(b, c), d)`. Backreferences then referred to the wrong pieces.
+
+**Change:** the condition now requires `inner_level == 0` before it treats the
+outer delimiter as a separator. Nested commas remain in the captured token
+group. This is a small tokenizer fix, independent from any particular macro
+rewrite, so it is committed first.
+
+**Test:** `test_sub_nested_commas()` matches a call with three outer
+arguments, where the second argument is itself a call with two arguments. It
+checks that `\1`, `\2`, and `\3` yield `a`, `inner(b, c)`, and `d` in order.
+
+**Why this matters for Mauro's suggestion:** a pure CMatch conversion depends
+on CMatch seeing the actual top-level macro arguments. If a comma nested in
+`TP_PROTO(...)` or a nested call shifts the argument indices, a declarative
+replacement cannot reliably choose the event name and prototype. Patch 1
+repairs that shared behavior first; patch 2 then uses it.
+
+### Patch 2: move special declarations to CMatch
+
+This patch changes three production files and adds parser tests.
+
+#### `tools/lib/python/kdoc/c_lex.py`
+
+`CTokenArgs` previously supported ordinary numeric backreferences such as
+`\1` and the greedy `\N+` form. Patch 2 adds an explicit `\N-` form. For a
+selected group, the helper strips leading and trailing `SPACE` tokens before
+inserting the group into the replacement. It does not strip spaces inside
+the group. Other existing backreferences keep their prior whitespace
+behavior.
+
+The hyphen is part of the replacement language, not emitted C text: it marks
+that this specific captured macro argument should be trimmed. For example,
+`trace_\1-` combines the literal prefix with a clean event-name token even if
+the source invocation spells the argument as `TRACE_EVENT_FN( foo, ...)`.
+
+#### `tools/lib/python/kdoc/xforms_lists.py`
+
+Before patch 2, `function_xforms` did not normalize syscall or tracepoint
+declaration macros. The parser handled them with dedicated procedural
+functions instead. Patch 2 adds ordered CMatch rules to `function_xforms`:
+
+* `SYSCALL_DEFINE0` becomes `long sys_name(void)`.
+* `SYSCALL_DEFINE1` through `SYSCALL_DEFINE6` become `long sys_name(type name,
+  ...)`, selecting each type/name pair from its macro arguments.
+* `TRACE_EVENT` and its `_FN`, `_FN_COND`, `_CONDITION`, and `_SYSCALL`
+  variants use argument 1 as the event name and argument 2 as the prototype.
+* `DEFINE_EVENT` variants use argument 2 as the event name and argument 3 as
+  the prototype because argument 1 is the template name.
+* `DEFINE_SINGLE_EVENT` uses argument 1 for the event name and argument 2 for
+  the prototype.
+* `TP_PROTO` is replaced with its full contents via `\0`, so the final
+  generated prototype contains its parameter list rather than the wrapper.
+
+The `tracepoint_pattern` and `tracepoint_match` CMatch identify supported
+tracepoint declarations so the parser can update the expected identifier.
+This preserves the kernel-doc spelling (`gpu_power_status`) while validating
+the normalized function name (`trace_gpu_power_status`).
+
+#### `tools/lib/python/kdoc/kdoc_parser.py`
+
+Before patch 2, `syscall_munge()` rewrote syscall declarations with string
+operations and comma counting. `tracepoint_munge()` used regexes to find the
+event name and `TP_PROTO` arguments. `process_proto_function()` selected one
+of these functions based on string/regex checks.
+
+Patch 2 removes both helper methods. `process_proto_function()` now asks the
+transform set whether the prototype is a tracepoint, prefixes the expected
+identifier with `trace_` when needed, then sends the declaration through the
+normal `dump_function()` path. `dump_function()` already applies
+`CTransforms`, so the new ordered CMatch rules normalize the macro before
+generic function parsing.
+
+This follows Mauro's maintainability request: special declaration structure
+is represented by the tokenizer-aware transformation rules, rather than
+adding more hand-maintained regex and comma-scanning logic to the parser.
+
+#### `tools/unittests/test_kdoc_parser.py`
+
+The new `TestSpecialFunctionMacros` parser tests exercise the full path from
+kernel-doc comments and source declarations to parsed entries:
+
+* `test_trace_event_fn()` checks the reported `gpu_power_status` case becomes
+  `trace_gpu_power_status` with both documented parameters and no warnings.
+* `test_syscall_define_zero()` protects the zero-argument special case.
+* `test_syscall_define_three()` checks three type/name pairs are reconstructed
+  as an ordinary syscall prototype.
+
+Together with patch 1's unit test, these tests cover the prerequisite token
+grouping and the resulting parser behavior. The suites that were run while
+preparing the commits were:
+
+```sh
+python3 -m unittest tools.unittests.test_cmatch tools.unittests.test_kdoc_parser
+git diff --check
+```
+
+The unittest command passed 113 tests, with 4 expected failures, and the diff
+check passed.
